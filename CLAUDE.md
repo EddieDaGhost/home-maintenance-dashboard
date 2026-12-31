@@ -95,13 +95,14 @@ nothing about editing can move an id.
 ```
 src/
 ├── config/
-│   ├── areas.js     The default home: 7 rooms, 18 tasks. Edit this to change
+│   ├── areas.js     The default home: 8 rooms, 19 tasks. Edit this to change
 │   │                what a NEW browser sees. Users override it at runtime.
 │   ├── themes.js    Theme definitions + every user-facing string per theme
 │   ├── catalog.js   The shop: every item credits can buy, named per theme
 │   ├── forecast.js  The two Open-Meteo endpoints (no key, no env var)
 │   ├── wifi.js      The guest network, and the quiz in front of it
 │   ├── notes.js     The kind word on the dashboard, one list per theme
+│   ├── dump.js      The Daily Dump's categories and the paper's name
 │   └── icons.js     Icons offerable in the room picker
 ├── lib/             Pure functions, no React. Test these in tests/logic.mjs.
 │   ├── date.js      Week math (Monday-first), DST-safe day differences
@@ -124,6 +125,10 @@ src/
 │   ├── wifi.js      Marking the quiz, and the retyping step
 │   ├── notes.js     Which note you get today, and whether you get one
 │   ├── daily.js     Today's free-text list. Earns nothing, syncs nowhere.
+│   ├── dump.js      Thoughts, editions, publishing. Drafts never leave.
+│   ├── yasmine.js   The private notes. Never synced, never published.
+│   ├── paper.js     Her link, her offline copy, and the share sheet
+│   ├── priority.js  The transparent score. Reads status, never recomputes it.
 │   ├── backup.js    Export/import JSON
 │   └── calendar.js  .ics builder
 ├── state/           React context providers (Names, Areas, People, Estate, Away)
@@ -240,7 +245,7 @@ screen reader ever sees, both of which were broken and are now asserted in
 ## Testing
 
 ```bash
-npm run check              # everything: 1096 checks
+npm run check              # everything: 1243 checks
 npm run check -- logic     # just the fast pure-logic suite (no browser)
 ```
 
@@ -491,6 +496,74 @@ the picking and the preference, `DailyNote.jsx` the card.
 - **Ninety strings would have buried `themes.js`.** They live in their own
   config keyed by theme, the way `labels` in `catalog.js` does, and for the same
   reason. A new look needs an entry here or the logic suite fails it.
+
+---
+
+## The Daily Dump
+
+A private daily paper from Eddie to Yasmine: thoughts captured through the day,
+published once, read on a page of her own. It is the first thing in this app
+with **two privilege levels**, and almost every decision below follows from the
+fact that the app had none.
+
+- **Publishing is the only thing that changes what she can see, and a draft is
+  not hidden from her — it is not sent.** An entry lives in `localStorage` until
+  `publishEdition()` runs; `publishableDoc()` filters on `publishedAt` before
+  anything reaches the network. So the guarantee is about where the data *is*,
+  not about who is allowed to read it, which is the strongest form available
+  here. A permission check can be wrong. An empty table cannot.
+  There is no auto-publish, no scheduled publish, and no setting that makes one.
+- **The household key is symmetric, so it cannot express this.** Both phones
+  hold the same key; anything it can fetch, either phone can fetch. That is why
+  the paper needed a **second secret**: `reader_key` is accepted by exactly one
+  function, `hm_read_paper`, which returns published editions and nothing else.
+  `tests/dump.mjs` tries the household key on the paper and the reader key on
+  the household, and asserts both are refused. Do not add a function that takes
+  either key and reaches anything new.
+- **The private notes have no table and no function, on purpose.** For the same
+  reason: there is no way to ask the server to show a row to one member of a
+  household and refuse it to another, so `src/lib/yasmine.js` never leaves the
+  device. The screen says exactly that rather than claiming to be secure. The
+  cost — one phone only, backups are the only way it moves — is stated out loud
+  in the UI, which is the trade being made.
+- **The nudge is not a notification, and design rule 1 still holds.** Publishing
+  opens *Eddie's* share sheet with one line and a link; he presses send. The app
+  has no push, no email and no server that could contact anybody, and
+  `tests/dump.mjs` re-runs `tests/note.mjs`'s guard over the shipped bundle. The
+  message carries no part of the edition — a lock-screen preview would give the
+  day away, which is the opposite of the point.
+  Her preferences live in the dump store, and what they govern is whether the
+  *share sheet is offered*, never whether something is sent.
+- **Capture is the feature; everything else is support.** The box is focused on
+  mount, the category defaults, saving writes locally and returns, and the box
+  clears itself. Nothing in that path may ever wait on the network — design
+  rule 7, same as Log. **No voice button**: `webkitSpeechRecognition` uploads
+  audio to Apple or Google, and design rule 6 does not have an exception for
+  convenience. The keyboard's own mic key is the user's choice, not the app's.
+- **Editions are keyed by a *local* date.** `dayKey()` builds it from local
+  parts rather than `toISOString().slice(0, 10)`, which is UTC: a thought at
+  11pm anywhere west of Greenwich would otherwise be filed under tomorrow.
+- **The published set is replaced wholesale, never patched.** Only one device
+  publishes, so it always holds the whole truth, and that makes unpublishing
+  simply *leaving an edition out* — one verb instead of two that can disagree.
+- **Neither reset touches the Dump, except emptying the house.** `hardReset()`
+  clears what you *did*; two years of letters to your fiancée are not a
+  scoreboard, and deleting them to zero somebody's chore points would be the
+  most destructive thing this app could do. `emptyHouse()` does take them,
+  because it promises a genuinely new app — and the sheet names them first.
+- **The priority score reads a status, it never computes one.** `priorityList()`
+  takes the state `getTaskState()` already produced, so every away and
+  fresh-start grace rule is inherited and the priority list cannot disagree with
+  the task list about what is waiting. Same rule as `sceneMood()`. The weights
+  live in `WEIGHTS` as data and every row shows its own breakdown — a ranking
+  nobody can interrogate is an opinion with a number on it.
+  Nothing on that screen is red and nothing is ever called late. Six, then
+  "show the other N", like Today: a fresh phone has everything due.
+- **The humidifier needed no new machinery**, and nothing like it should. It is
+  an `everyNDays` task in `areas.js` with an interval you edit in the ordinary
+  task editor. The freezing boost is a `coldSensitive` flag on the task, read
+  against the cached forecast — a flag, not a guess from the task's name, so
+  "water the tomatoes" doesn't quietly inherit it.
 
 ---
 

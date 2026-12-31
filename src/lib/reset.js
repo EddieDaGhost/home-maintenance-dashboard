@@ -2,6 +2,8 @@ import { emptyCustom } from './custom.js'
 import { DEFAULT_PEOPLE } from './people.js'
 import { emptyPlaces } from './places.js'
 import { emptyDaily } from './daily.js'
+import { emptyDump } from './dump.js'
+import { emptyNotes } from './yasmine.js'
 
 // Starting over.
 //
@@ -21,6 +23,14 @@ import { emptyDaily } from './daily.js'
  *
  * `custom` is deliberately absent from the return: nothing here may so much as
  * read it, which is the cheapest way to guarantee an edited task survives.
+ *
+ * The Daily Dump and the Yasmine notes are absent for a stronger version of the
+ * same reason. This clears *what you did* — points, purchases, chores back to
+ * not-done. Two years of things you wrote to your fiancée are not a scoreboard,
+ * and deleting them because somebody wanted their chore points back to zero
+ * would be the most destructive thing this app could do. Emptying the house
+ * clears them, because that promises a genuinely new app and says so; this does
+ * not touch them at all.
  */
 export function hardReset({ away } = {}) {
   return {
@@ -65,6 +75,13 @@ export function emptyHouse() {
     daily: emptyDaily,
     // Nothing left to have been away from.
     away: { windows: [], freshStartAt: 0 },
+    // The Daily Dump and the private notes. Unlike hardReset() above, this one
+    // does take them, because "a genuinely new app" has to mean it — and the
+    // sheet names them before it happens. Clearing the dump locally also clears
+    // the household's published copy on the next push, since the published set
+    // is replaced wholesale rather than patched.
+    dump: emptyDump,
+    yasmineNotes: emptyNotes,
   }
 }
 

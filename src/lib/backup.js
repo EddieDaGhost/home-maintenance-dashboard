@@ -11,13 +11,15 @@ import { normalizeEstate, emptyEstate } from './estate.js'
 import { normalizeAway, emptyAway } from './away.js'
 import { normalizePlaces, emptyPlaces } from './places.js'
 import { normalizeDaily, emptyDaily } from './daily.js'
+import { normalizeDump, emptyDump } from './dump.js'
+import { normalizeNotes, emptyNotes } from './yasmine.js'
 
 const APP_ID = 'home-maintenance-dashboard'
 
-export function buildBackup(log, names, household, custom, estate, away, places, daily) {
+export function buildBackup(log, names, household, custom, estate, away, places, daily, dump, notes) {
   return {
     app: APP_ID,
-    version: 5,
+    version: 6,
     exportedAt: new Date().toISOString(),
     completions: log?.completions ?? {},
     names: names ?? {},
@@ -28,6 +30,11 @@ export function buildBackup(log, names, household, custom, estate, away, places,
     places: places ?? emptyPlaces,
     // Today's scratch list doesn't sync, so a backup is the only way it moves.
     daily: daily ?? emptyDaily,
+    // Neither does the Daily Dump, and the private notes don't sync *or*
+    // publish — a backup is the only way either of them reaches a new phone,
+    // which is also why the file deserves to be treated as private.
+    dump: dump ?? emptyDump,
+    yasmineNotes: notes ?? emptyNotes,
   }
 }
 
@@ -40,10 +47,12 @@ export function downloadBackup(
   away,
   places,
   daily,
+  dump,
+  notes,
   now = new Date(),
 ) {
   const json = JSON.stringify(
-    buildBackup(log, names, household, custom, estate, away, places, daily),
+    buildBackup(log, names, household, custom, estate, away, places, daily, dump, notes),
     null,
     2,
   )
@@ -99,6 +108,9 @@ export function parseBackup(text) {
     away: data.away ? normalizeAway(data.away) : emptyAway,
     places: data.places ? normalizePlaces(data.places) : emptyPlaces,
     daily: data.daily ? normalizeDaily(data.daily) : emptyDaily,
+    // Versions 1-5 predate the Daily Dump; empty is the right answer for both.
+    dump: data.dump ? normalizeDump(data.dump) : emptyDump,
+    yasmineNotes: data.yasmineNotes ? normalizeNotes(data.yasmineNotes) : emptyNotes,
     total,
   }
 }

@@ -1,4 +1,5 @@
 // Renaming, NFC tag setup, and backup/restore
+import { AREAS } from '../src/config/areas.js'
 import { openSettings } from './harness.mjs'
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -52,7 +53,13 @@ export default async function run({ browser, page, check, errors, URL, tmp }) {
   const ics = readFileSync(`${tmp}/named.ics`, 'utf8')
   check('calendar uses the custom room name', ics.includes("Kids' Bathroom"))
   check('calendar uses the custom task name', ics.includes('Mirror & counter'))
-  check('calendar still lists every task', (ics.match(/BEGIN:VEVENT/g) || []).length === 18)
+  // Counted from the config: the claim is "every task", not "eighteen tasks".
+  const builtInTasks = AREAS.flatMap((area) => area.tasks).length
+  check(
+    'calendar still lists every task',
+    (ics.match(/BEGIN:VEVENT/g) || []).length === builtInTasks,
+    `${(ics.match(/BEGIN:VEVENT/g) || []).length} of ${builtInTasks}`,
+  )
 
   // ===================== TAG SETUP =====================
   await openSettings(page)
@@ -61,12 +68,19 @@ export default async function run({ browser, page, check, errors, URL, tmp }) {
   const tags = page.getByRole('dialog', { name: 'NFC tag setup' })
   check('tag setup opens', await tags.isVisible())
   const urls = await tags.locator('p.font-mono').allInnerTexts()
-  check('lists master, the WiFi and 7 areas', urls.length === 9, `${urls.length} rows`)
+  check(
+    'lists master, the WiFi and every area',
+    urls.length === AREAS.length + 2,
+    `${urls.length} rows, expected ${AREAS.length + 2}`,
+  )
   check('uses the address you are on', urls.every((u) => u.startsWith(URL)), urls[0])
   check('the WiFi tag comes right after the master one', urls[1] === `${URL}/#wifi`, urls[1])
+  // The ids themselves are still written out, because *these* are load-bearing:
+  // they are stuck to walls, and a test that derived them from the same config
+  // the app reads could never catch one of them moving.
   check('area hashes are correct', urls.slice(2).join(' ') === [
-    'litter', 'bathroom-1', 'bathroom-2', 'bathroom-3', 'kitchen', 'laundry', 'chickens',
-  ].map((id) => `${URL}/#${id}`).join(' '), urls[3])
+    'litter', 'bathroom-1', 'bathroom-2', 'bathroom-3', 'kitchen', 'laundry', 'chickens', 'home',
+  ].map((id) => `${URL}/#${id}`).join(' '), urls.slice(2).join(' '))
   check('renamed room is labelled with its new name', (await tags.getByText("Kids' Bathroom").count()) > 0)
 
   await tags.getByRole('button', { name: /Copy the Kids' Bathroom tag address/ }).click()

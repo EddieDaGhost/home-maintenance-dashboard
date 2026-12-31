@@ -41,6 +41,41 @@ export function weekPosition(dayOfWeek) {
   return (dayOfWeek + 6) % 7
 }
 
+/**
+ * "2026-12-31" for a date, in **local** time — the key an edition is filed
+ * under.
+ *
+ * Built from the local parts rather than `toISOString().slice(0, 10)`, which is
+ * UTC: a thought captured at 11pm anywhere west of Greenwich would be filed
+ * under tomorrow, and the edition published that evening would be dated the
+ * next day. Same reasoning as the note at the top of this file.
+ */
+export function dayKey(date = new Date()) {
+  const d = new Date(date)
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${month}-${day}`
+}
+
+/** A date key back into a local Date at midnight. Invalid keys give null. */
+export function fromDayKey(key) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key ?? '')
+  if (!match) return null
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+}
+
+/** "Wednesday, 31 December 2026" — the masthead date on the paper. */
+export function longDate(key) {
+  const date = fromDayKey(key)
+  if (!date) return ''
+  return date.toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 

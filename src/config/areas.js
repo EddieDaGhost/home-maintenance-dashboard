@@ -25,7 +25,7 @@
 // `points` is how much a task is worth toward your weekly score. Bigger,
 // harder jobs are worth more. Nothing bad happens if you skip one.
 
-import { Bath, Cat, ChefHat, Egg, WashingMachine } from 'lucide-react'
+import { Bath, Cat, ChefHat, Egg, Home, WashingMachine } from 'lucide-react'
 
 // Each area's color, given once per theme. Components read these as CSS
 // variables (see areaStyle below), so a theme can repaint every area without
@@ -194,7 +194,18 @@ export const AREAS = [
     iconName: 'egg',
     color: 'emerald',
     tasks: [
-      { id: 'chickens-food-water', name: 'Food & water top-up', schedule: { kind: 'weekly' }, points: 5 },
+      {
+        id: 'chickens-food-water',
+        name: 'Food & water top-up',
+        schedule: { kind: 'weekly' },
+        points: 5,
+        // The recurring winter one: the waterer ices over and the flock cannot
+        // drink. `src/lib/priority.js` reads this flag against the cached
+        // forecast and lifts the task up the list on a freezing day. Flagged
+        // here rather than guessed from the task's name, so adding "Water the
+        // tomatoes" doesn't quietly inherit the same behaviour.
+        coldSensitive: true,
+      },
       {
         id: 'chickens-checkin',
         name: 'Flock check-in',
@@ -208,6 +219,28 @@ export const AREAS = [
         note: 'Full bedding change and scrub.',
         schedule: { kind: 'everyNMonths', months: 3 },
         points: 25,
+      },
+    ],
+  },
+  {
+    // The things that belong to the house rather than to a room. The humidifier
+    // needed no new machinery: a refill is an ordinary `everyNDays` task, one
+    // tap to log like everything else, and the interval is editable from the
+    // task editor — which is also how you change it when the seasons turn.
+    id: 'home',
+    name: 'Whole home',
+    subtitle: 'Filters, batteries, water',
+    icon: Home,
+    iconName: 'home',
+    color: 'violet',
+    tasks: [
+      {
+        id: 'home-humidifier',
+        name: 'Humidifier refill',
+        note: 'Top up the tank.',
+        schedule: { kind: 'everyNDays', days: 3, grace: 1 },
+        points: 2,
+        repeatable: true,
       },
     ],
   },
