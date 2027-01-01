@@ -68,7 +68,7 @@ Other commands:
 ```bash
 npm run build     # build the production version into dist/
 npm run preview   # preview that production build locally
-npm run check     # run the tests (1096 checks)
+npm run check     # run the tests (1243 checks)
 ```
 
 `npm run check` drives a real browser through the app — logging, persistence,
@@ -323,6 +323,119 @@ itself the next day.
 
 ---
 
+## The Daily Dump
+
+A private daily newspaper, written through the day and sent once — reached from
+**Daily Dump** on the dashboard, or by putting `https://homemaintenance.app/#dump`
+on your home screen, which opens straight into the text box.
+
+### Capture
+
+One box, already focused. Type the thing, optionally tap a chip (Thought,
+Appreciation, Idea, Ask, Funny, Wedding, House — it defaults to Thought and
+never makes you choose), and press **Save it**. The box clears itself so the
+next thought needs no navigation. It writes to your phone and returns; nothing
+waits on a signal, so this works in the car and at the coop.
+
+There's no voice button on purpose: browser speech recognition uploads your
+audio to Apple or Google, and nothing in this app sends anything anywhere
+without saying so. Your keyboard's own microphone key does the same job and is
+your choice rather than the app's.
+
+### Review and publish
+
+**Today's edition** lists what you've written. Edit an entry, delete it,
+reorder it, or hold it for another day. Add a headline and a sign-off if you
+want them — both optional.
+
+Then **Publish**. That is the only thing in the app that changes what Yasmine
+can see, and until you press it nothing you've written exists anywhere but your
+phone. Not "hidden from her" — *not sent*. There is no auto-publish and no
+setting that creates one.
+
+After publishing you can still edit the day, and the change shows on her page
+next time she opens it. **Unpublish** takes the whole day back down.
+
+### How she gets it
+
+Her page lives at an unguessable link of its own, and it is **read-only**.
+There are no accounts in this app to hang a login on, so instead she gets a
+second secret — a *reader key* — that is accepted by exactly one database
+function, which returns published editions and nothing else. It cannot read
+your chores, your settings, your drafts or your private notes. If the link ever
+goes astray, it costs you the paper and nothing else.
+
+Her page caches what she's read, so it works with no signal, and it asks search
+engines to stay away three separate ways (the content is never in the page
+source, there's a `noindex` tag, and `robots.txt` disallows everything).
+
+### The one message
+
+When you publish, **your** share sheet opens with one short line — "Today's
+edition is ready ❤️" — and the link. You press send. On an iPhone, Messages is
+the first option in that sheet.
+
+The app never sends anything itself. It has no push, no email and no way to
+reach anybody, and the test suite fails the build if notification APIs so much
+as appear in the shipped JavaScript. A person telling his fiancée he wrote her
+something is not an app deciding to interrupt her, and only the first of those
+is on offer here.
+
+The message deliberately contains **no part of the edition** — the point is
+that she opens the paper to find out.
+
+**To change her notification settings:** Settings → The Daily Dump.
+*Tell her when I publish* turns the message off entirely (the edition still
+goes live, she just finds it when she looks). *Quiet hours* — 9pm to 8am by
+default — holds the message back without holding back the edition.
+
+### Yasmine notes
+
+A private list of likes, dislikes and things she's asked for, under
+Settings → The Daily Dump → **Yasmine notes**. Seeded with six to start.
+
+**This one never leaves your phone.** It is not synced, not published, and
+there is deliberately no table and no function for it on the server. That is
+the honest version of "private" in an app where both phones share one household
+key: a permission check would be easier to build and a lie to show you, because
+anything that key can fetch, either phone can fetch. It does ride in your
+backup file, so treat that file as private.
+
+Link an ask to a maintenance task and it shows up in **What matters** with a
+quiet "Yasmine asked" tag, scoring above everything else.
+
+### What matters
+
+One list, ordered by a score you can open up. Every row shows the components
+that put it where it is:
+
+| | |
+|---|---|
+| Yasmine asked for this | +40 |
+| Has been waiting a while | +30 |
+| Due today | +15 |
+| Freezing out — water will ice up | +25 |
+| Worth *n* | +*n*/2 |
+
+The freezing one is the recurring winter problem: the coop waterer ices over.
+Tasks flagged `coldSensitive` rise up the list when the cached forecast says
+it's at or below freezing. Nothing here is red and nothing is ever called late
+or missed — it's a running order, not a report card.
+
+Six first, then **Show the other N**, same as Today.
+
+### Exporting it
+
+Settings → The Daily Dump → **Export the Dump** saves everything — published
+editions, unpublished drafts and the private notes — as one Markdown file meant
+to be read. The machine-readable copy is in the ordinary backup file
+(Settings → Your data → Back up my data), which is what a restore uses.
+
+Neither reset touches the Dump, except **Empty the house**, which says so
+before it does it.
+
+---
+
 ## The WiFi
 
 Put a sticker by the door pointing at `https://homemaintenance.app/#wifi`. A
@@ -547,6 +660,7 @@ src/
 ├── config/
 │   ├── areas.js        ← YOUR HOME. Edit this to change rooms and chores.
 │   ├── catalog.js      Everything credits can buy
+│   ├── dump.js         The Daily Dump's categories
 │   └── themes.js       The looks you can switch between
 ├── theme/
 │   └── ThemeProvider.jsx   Holds the current theme, remembers your choice
@@ -565,6 +679,10 @@ src/
 │   ├── people.js       The household and who's logging
 │   ├── credits.js      Credits earned and spent, and how lively the scene is
 │   ├── estate.js       Purchases, kept per person
+│   ├── dump.js         Thoughts, editions, publishing
+│   ├── yasmine.js      The private notes — never leaves the device
+│   ├── paper.js        Her link, her offline copy, and the share sheet
+│   ├── priority.js     The transparent score behind "What matters"
 │   ├── backup.js       Backup and restore files
 │   └── calendar.js     Builds the .ics calendar file
 ├── components/
@@ -577,6 +695,11 @@ src/
 │   ├── HistorySheet.jsx   Streaks, heatmap, every entry
 │   ├── HouseholdSheet.jsx Who's logging
 │   ├── EstateScreen.jsx   Credits, the shop and your scene
+│   ├── CaptureScreen.jsx  The ten-second box
+│   ├── EditionScreen.jsx  Review and publish
+│   ├── PaperScreen.jsx    Her newspaper — read-only, published only
+│   ├── NotesScreen.jsx    The private list
+│   ├── PriorityScreen.jsx What matters, and why
 │   ├── scenes/            The scene art, one component per look
 │   ├── TagSetup.jsx       What to write on each NFC tag
 │   ├── SpaceBackdrop.jsx  Starfield, nebulae and planet (CSS only)

@@ -6,6 +6,8 @@ import {
   Flame,
   History,
   Info,
+  ListChecks,
+  Newspaper,
   PartyPopper,
   PlaneTakeoff,
   Plus,
@@ -31,7 +33,9 @@ import { usePlaces } from '../state/PlacesProvider.jsx'
 import { creditsBalance } from '../lib/credits.js'
 import { describeCode, formatTemp, isStale, loadReading } from '../lib/forecast.js'
 import { openItems } from '../lib/daily.js'
+import { draftsFor } from '../lib/dump.js'
 import { mineOf } from '../lib/turns.js'
+import { useDump } from '../state/DumpProvider.jsx'
 import ProgressBar from './ProgressBar.jsx'
 import TaskCard from './TaskCard.jsx'
 import DailyNote from './DailyNote.jsx'
@@ -144,6 +148,8 @@ export default function Dashboard({
   onOpenEstate,
   onOpenToday,
   onOpenSettings,
+  onOpenDump,
+  onOpenPriority,
   notesOn = true,
   noteShuffle = 0,
   onShuffleNote,
@@ -157,6 +163,7 @@ export default function Dashboard({
   const { entry } = useEstate()
   const { away, isAway, untilLabel, endNow } = useAway()
   const { places, daily } = usePlaces()
+  const { dump } = useDump()
 
   const [addRoomOpen, setAddRoomOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -171,6 +178,7 @@ export default function Dashboard({
   const [awayOpen, setAwayOpen] = useState(false)
   const [mineOnly, setMineOnly] = useState(false)
 
+  const waitingToPublish = draftsFor(dump, now).length
   const streak = currentStreak(log, now, allTasks, away)
   const points = weeklyPoints(log, now, allTasks)
   const goal = weeklyPointsGoal(now, allTasks)
@@ -258,6 +266,45 @@ export default function Dashboard({
             {onThePlate === 0
               ? copy.todayEmpty
               : `${onThePlate} ${onThePlate === 1 ? 'thing' : 'things'} on the plate`}
+          </span>
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0" style={{ color: 'var(--ink-3)' }} />
+      </button>
+
+      {/* The Daily Dump. Two rows rather than one because they answer different
+          questions — "I just thought of something" and "what should I do first"
+          — and the first one has to be reachable without reading anything. */}
+      <button
+        type="button"
+        onClick={onOpenDump}
+        className="panel flex w-full items-center gap-3 p-3.5 text-left transition active:scale-[0.99]"
+      >
+        <Newspaper className="h-5 w-5 shrink-0" style={{ color: 'var(--accent)' }} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+            {copy.dumpNav}
+          </span>
+          <span className="block text-xs" style={{ color: 'var(--ink-3)' }}>
+            {waitingToPublish === 0
+              ? copy.dumpNavDetail
+              : `${waitingToPublish} waiting — not sent yet`}
+          </span>
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0" style={{ color: 'var(--ink-3)' }} />
+      </button>
+
+      <button
+        type="button"
+        onClick={onOpenPriority}
+        className="panel flex w-full items-center gap-3 p-3.5 text-left transition active:scale-[0.99]"
+      >
+        <ListChecks className="h-5 w-5 shrink-0" style={{ color: 'var(--accent)' }} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+            {copy.priorityNav}
+          </span>
+          <span className="block text-xs" style={{ color: 'var(--ink-3)' }}>
+            {copy.priorityNavDetail}
           </span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0" style={{ color: 'var(--ink-3)' }} />

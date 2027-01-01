@@ -60,6 +60,16 @@ export const THEMES = {
       todayListTitle: 'On the plate',
       todayEmpty: 'Nothing on the plate',
       todayDoneTitle: 'Ticked off',
+
+      // --- the daily dump ---
+      dumpNav: 'Daily Dump',
+      dumpNavDetail: 'Write it down now, send it tonight',
+      dumpTagline: 'Write it down now. Send it when you mean to.',
+      priorityNav: 'What matters',
+      priorityNavDetail: 'Asked for, waiting, and weather',
+      priorityTitle: 'What matters',
+      priorityEmpty: 'Nothing is asking for you',
+
       settingsNav: 'Settings',
       settingsTitle: 'Settings',
 
@@ -123,6 +133,16 @@ export const THEMES = {
       todayListTitle: 'The queue',
       todayEmpty: 'The queue is empty',
       todayDoneTitle: 'Cleared',
+
+      // --- the daily dump ---
+      dumpNav: 'Daily Dispatch',
+      dumpNavDetail: 'Log it now, transmit tonight',
+      dumpTagline: 'Log it now. Transmit when you mean to.',
+      priorityNav: 'What matters',
+      priorityNavDetail: 'Requested, waiting, and conditions',
+      priorityTitle: 'Priority one',
+      priorityEmpty: 'Nothing is asking for you',
+
       settingsNav: 'Systems',
       settingsTitle: 'Systems',
 
@@ -182,6 +202,16 @@ export const THEMES = {
       todayListTitle: 'Wants doing',
       todayEmpty: 'Nothing wants doing',
       todayDoneTitle: 'Ticked off',
+
+      // --- the daily dump ---
+      dumpNav: 'Daily Mew',
+      dumpNavDetail: 'Write it down now, send it tonight',
+      dumpTagline: 'Write it down now. Send it when you mean to.',
+      priorityNav: 'What matters',
+      priorityNavDetail: 'Asked for, waiting, and weather',
+      priorityTitle: 'What matters',
+      priorityEmpty: 'Nothing is asking for you',
+
       settingsNav: 'Settings',
       settingsTitle: 'Settings',
 

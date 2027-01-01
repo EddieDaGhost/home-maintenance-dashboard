@@ -12,7 +12,7 @@ import {
   tasksNeedingAttention,
 } from '../src/lib/stats.js'
 import { buildCalendar } from '../src/lib/calendar.js'
-import { addDays, weekIndex } from '../src/lib/date.js'
+import { addDays, dayKey, fromDayKey, weekIndex } from '../src/lib/date.js'
 import {
   ALL_SLOTS,
   CATALOG,
@@ -101,6 +101,46 @@ import { THEME_LIST } from '../src/config/themes.js'
 import { NETWORK, QUESTIONS, RULES } from '../src/config/wifi.js'
 import { NOTES } from '../src/config/notes.js'
 import { defaultNotes, noteFor, normalizeNotes, pickIndex } from '../src/lib/notes.js'
+import {
+  addEntry,
+  defaultNotify,
+  draftsFor,
+  dumpToMarkdown,
+  editionFor,
+  emptyDump,
+  entriesOf,
+  heldEntries,
+  holdEntry,
+  inQuietHours,
+  isEmptyDump,
+  isPublished,
+  moveEntry,
+  normalizeDump,
+  normalizeSettings,
+  publishEdition,
+  publishableDoc,
+  publishedEditions,
+  removeEntry,
+  setHeadline,
+  setSignoff,
+  shouldNudge,
+  unpublishEdition,
+  updateEntry,
+} from '../src/lib/dump.js'
+import {
+  addNote,
+  askForTask,
+  askedTaskIds,
+  emptyNotes,
+  linkTask,
+  normalizeNotes as normalizeYasmine,
+  openAsks,
+  removeNote,
+  seedNotes,
+  toggleNote,
+} from '../src/lib/yasmine.js'
+import { WEIGHTS, isFreezing, priorityList, scoreTask } from '../src/lib/priority.js'
+import { buildPaperLink, generateReaderKey, parsePaperHash } from '../src/lib/paper.js'
 import {
   MAX_JUMP,
   acceptedFor,
@@ -713,8 +753,15 @@ export default async function run({ check }) {
   is('the starter rooms are all gone', composeAreas(scratched).length, 0)
   is('and none of them is listed as put away', scratched.hidden.length, 0)
   is('a room you add afterwards is still yours', composeAreas({ ...scratched, areas: [{ id: 'garage', name: 'Garage' }] }).length, 1)
-  is('bringing them back brings all seven', composeAreas(restoreStarterRooms(scratched)).length, 7)
-  is('with their tasks intact', composeAreas(restoreStarterRooms(scratched)).flatMap((a) => a.tasks).length, 18)
+  // Counted from the config rather than written out: the invariant is "all of
+  // them come back", not "seven come back", and a literal here just breaks the
+  // next time a starter room is added.
+  is('bringing them back brings all of them', composeAreas(restoreStarterRooms(scratched)).length, AREAS.length)
+  is(
+    'with their tasks intact',
+    composeAreas(restoreStarterRooms(scratched)).flatMap((a) => a.tasks).length,
+    AREAS.flatMap((a) => a.tasks).length,
+  )
   is('the flag survives being written out', normalizeCustom(scratched).fromScratch, true)
   is('and junk in that slot is not a flag', normalizeCustom({ fromScratch: 'yes' }).fromScratch, false)
 
@@ -736,8 +783,8 @@ export default async function run({ check }) {
   is('but it never touches the look', 'theme' in empty, false)
 
   const scratchCost = scratchSummary(composeAreas(emptyCustom))
-  is('the confirmation counts the rooms', scratchCost.rooms, 7)
-  is('and the tasks in them', scratchCost.tasks, 18)
+  is('the confirmation counts the rooms', scratchCost.rooms, AREAS.length)
+  is('and the tasks in them', scratchCost.tasks, AREAS.flatMap((a) => a.tasks).length)
   // It counts tasks that exist; resetSummary counts tasks with history. Merging
   // the two gave the confirmation the wrong number, so they stay separate.
   is('which is a different number from the one a reset states', scratchCost.tasks === resetSummary(busyLog, spentEstate).tasks, false)
@@ -1184,6 +1231,180 @@ export default async function run({ check }) {
   is('a missing key too', normalizeNotes(null).on, true)
   is('off is respected', normalizeNotes({ on: false }).on, false)
   is('and only an explicit false turns it off', normalizeNotes({ on: 'nope' }).on, true)
+
+  // -------------------------------------------------------------------------
+  // The Daily Dump
+  //
+  // The assertions that matter most are the three about what a draft *cannot*
+  // reach. Everything else here is ordinary store behaviour; those three are the
+  // feature's only real promise.
+  // -------------------------------------------------------------------------
+
+  const EVENING = D('2026-08-17T21:30:00')
+  const TODAY_KEY = dayKey(EVENING)
+  const UUID = '0b8f1c4e-3a7d-4f2b-9c1e-5d6a7b8c9d0e'
+  const KEY32 = 'a'.repeat(40)
+
+  const one = addEntry(emptyDump, 'Saw a heron on the way home', 'thought', EVENING.getTime())
+  is('a thought lands as a draft', draftsFor(one, EVENING).length, 1)
+  is('and is filed under what you picked', draftsFor(one, EVENING)[0].category, 'thought')
+  is('an empty thought is not an entry', addEntry(emptyDump, '   ').entries.length, 0)
+  is('a draft belongs to no edition', draftsFor(one, EVENING)[0].edition, null)
+
+  // The promise, asserted three ways.
+  is('nothing publishable before publishing', publishableDoc(one).length, 0)
+  is('and no edition exists to be read', publishedEditions(one).length, 0)
+  is('and the day is not published', isPublished(editionFor(one, TODAY_KEY)), false)
+
+  const two = addEntry(one, 'She handled the vet call', 'appreciation', EVENING.getTime() + 1)
+  const headlined = setSignoff(setHeadline(two, TODAY_KEY, 'A quiet Monday'), TODAY_KEY, 'Love you')
+  is('a headline does not publish the day', publishableDoc(headlined).length, 0)
+
+  const live = publishEdition(headlined, { date: TODAY_KEY, now: EVENING.getTime(), at: EVENING })
+  is('publishing produces exactly one edition', publishableDoc(live).length, 1)
+  is('with both entries in it', publishableDoc(live)[0].entries.length, 2)
+  is('the headline rides along', publishableDoc(live)[0].headline, 'A quiet Monday')
+  is('and the sign-off', publishableDoc(live)[0].signoff, 'Love you')
+  is('nothing is left waiting', draftsFor(live, EVENING).length, 0)
+  is('the order is the order they were written', publishableDoc(live)[0].entries[0].text, 'Saw a heron on the way home')
+
+  // Publishing twice is the same day, not two days — it is keyed by date.
+  const again = publishEdition(live, { date: TODAY_KEY, now: EVENING.getTime() + 60, at: EVENING })
+  is('publishing twice does not make a second edition', publishableDoc(again).length, 1)
+
+  const down = unpublishEdition(live, TODAY_KEY)
+  is('unpublishing takes it off her page', publishableDoc(down).length, 0)
+  is('but keeps the entries', entriesOf(down, TODAY_KEY).length, 2)
+
+  // Reordering, holding, editing.
+  const moved = moveEntry(live, publishableDoc(live)[0].entries[1].id, 'up', EVENING)
+  is('an entry can be moved up', publishableDoc(moved)[0].entries[0].text, 'She handled the vet call')
+  const held = holdEntry(two, draftsFor(two, EVENING)[0].id, EVENING)
+  is('a held entry leaves today', draftsFor(held, EVENING).length, 1)
+  is('and is still there to bring back', heldEntries(held, EVENING).length, 1)
+  is('a held entry is in no edition', heldEntries(held, EVENING)[0].edition, null)
+  const reworded = updateEntry(two, draftsFor(two, EVENING)[0].id, { text: 'Saw two herons' })
+  is('an entry can be edited', draftsFor(reworded, EVENING)[0].text, 'Saw two herons')
+  is('an entry can be deleted', removeEntry(two, draftsFor(two, EVENING)[0].id).entries.length, 1)
+
+  // Date keys are local. This was the bug waiting to happen: toISOString() would
+  // file a 9:30pm thought under tomorrow anywhere west of Greenwich.
+  is('the day key is local, not UTC', dayKey(D('2026-12-31T23:30:00')), '2026-12-31')
+  is('and reads back as the same day', dayKey(fromDayKey('2026-12-31')), '2026-12-31')
+  is('a junk key is no date', fromDayKey('not-a-date'), null)
+
+  // Storage is forgiving, like every other store here.
+  is('nonsense normalises to empty', normalizeDump('{}').entries.length, 0)
+  is('a null store too', normalizeDump(null).entries.length, 0)
+  is('an entry with no text is dropped', normalizeDump({ entries: [{ id: 'a' }] }).entries.length, 0)
+  is('a bogus edition date is dropped', normalizeDump({ editions: [{ date: 'yesterday' }] }).editions.length, 0)
+  is('an untouched store writes no key', isEmptyDump(emptyDump), true)
+  is('but one thought is worth a key', isEmptyDump(one), false)
+
+  // --- the nudge ---
+  is('notify is on unless you say otherwise', defaultNotify.notify, true)
+  is('publishing offers the share sheet', shouldNudge(defaultNotify, D('2026-08-17T19:00:00')).offer, true)
+  is('quiet hours hold it back', shouldNudge(defaultNotify, D('2026-08-17T22:30:00')).offer, false)
+  is('and say why', shouldNudge(defaultNotify, D('2026-08-17T22:30:00')).reason, 'quiet')
+  is('the small hours are quiet too', inQuietHours(defaultNotify, D('2026-08-18T02:00:00')), true)
+  is('a window that wraps midnight is one window', inQuietHours(defaultNotify, D('2026-08-17T12:00:00')), false)
+  is('turning it off stops the offer', shouldNudge({ notify: false }, D('2026-08-17T19:00:00')).offer, false)
+  is('and says that too', shouldNudge({ notify: false }, D('2026-08-17T19:00:00')).reason, 'off')
+  is('equal hours mean no quiet window', inQuietHours({ quietFrom: 9, quietTo: 9 }, D('2026-08-17T09:30:00')), false)
+  is('an out-of-range hour falls back', normalizeSettings({ quietFrom: 99 }).quietFrom, defaultNotify.quietFrom)
+
+  // --- her link ---
+  is('a paper link round-trips', parsePaperHash(buildPaperLink('https://x.test', { householdId: UUID, readerKey: KEY32 }).slice('https://x.test/'.length)).householdId, UUID)
+  is('and carries the reader key', parsePaperHash(`#paper=${UUID}.${KEY32}`).readerKey, KEY32)
+  is('a join link is not a paper link', parsePaperHash(`#join=${UUID}.${KEY32}`), null)
+  is('a room is not a paper link', parsePaperHash('#kitchen'), null)
+  is('a short key is refused', parsePaperHash(`#paper=${UUID}.abc`), null)
+  is('the reader key is 40 hex characters', generateReaderKey().length, 40)
+  is('and two of them differ', generateReaderKey() === generateReaderKey(), false)
+
+  // --- the export ---
+  const exported = dumpToMarkdown(live, seedNotes(emptyNotes))
+  is('the export names the edition', exported.includes('A quiet Monday'), true)
+  is('and includes the entries', exported.includes('Saw a heron on the way home'), true)
+  is('and the private notes', exported.includes('Clear the garage so she can park'), true)
+  is('an unpublished thought is in the export too', dumpToMarkdown(two).includes('Not published'), true)
+
+  // -------------------------------------------------------------------------
+  // The private notes
+  // -------------------------------------------------------------------------
+
+  const seeded = seedNotes(emptyNotes)
+  is('the six seeds go in', seeded.items.length, 6)
+  is('all of them as asks', seeded.items.every((item) => item.type === 'ask'), true)
+  is('and all of them open', openAsks(seeded).length, 6)
+  is('seeding twice does not double them', seedNotes(seeded).items.length, 6)
+  is('deleting them all does not bring them back', seedNotes(removeNote(seeded, seeded.items[0].id)).items.length, 5)
+
+  const linked = linkTask(seeded, seeded.items[0].id, 'home-humidifier')
+  is('an ask can point at a task', askedTaskIds(linked).has('home-humidifier'), true)
+  is('and the task knows which ask', askForTask(linked, 'home-humidifier').text, seeded.items[0].text)
+  is('a ticked ask stops counting', askedTaskIds(toggleNote(linked, seeded.items[0].id)).has('home-humidifier'), false)
+  is('but is still on the list', normalizeYasmine(toggleNote(linked, seeded.items[0].id)).items.length, 6)
+  is('unlinking works', askedTaskIds(linkTask(linked, seeded.items[0].id, null)).size, 0)
+  is('an added note is open', addNote(emptyNotes, { text: 'Fresh flowers', type: 'like' }).items[0].status, 'open')
+  is('a blank note is not a note', addNote(emptyNotes, { text: '  ' }).items.length, 0)
+  is('a bad type falls back to ask', normalizeYasmine({ items: [{ id: 'a', text: 'x', type: 'nope' }] }).items[0].type, 'ask')
+  is('junk normalises to empty', normalizeYasmine('{}').items.length, 0)
+  is('a never-opened store writes no key', emptyNotes.seeded, false)
+
+  // -------------------------------------------------------------------------
+  // The priority score
+  //
+  // Note what is NOT tested here: nothing recomputes a schedule. The score takes
+  // the status getTaskState() already produced, which is the whole point — there
+  // is one definition of "waiting" and this is not a second one.
+  // -------------------------------------------------------------------------
+
+  const overdueState = { status: STATUS.OVERDUE, lastDone: 0 }
+  const dueState = { status: STATUS.DUE, lastDone: 0 }
+  const restingState = { status: STATUS.RESTING, lastDone: 0 }
+  const plain = { id: 'x', points: 4 }
+
+  is('waiting scores above due', scoreTask(plain, overdueState).score > scoreTask(plain, dueState).score, true)
+  is('an ask outranks waiting', WEIGHTS.asked > WEIGHTS.overdue, true)
+  is('an ask shows up in the reasons', scoreTask(plain, dueState, { asked: true }).reasons.some((r) => r.label.includes('Yasmine')), true)
+  is('the reasons add up to the score', scoreTask(plain, overdueState, { asked: true }).reasons.reduce((t, r) => t + r.points, 0), scoreTask(plain, overdueState, { asked: true }).score)
+  is('points are a tiebreaker, not the ranking', scoreTask({ id: 'x', points: 25 }, dueState).score < scoreTask(plain, dueState, { asked: true }).score, true)
+
+  // The winter one.
+  is('freezing lifts a cold-sensitive task', scoreTask({ id: 'w', points: 5, coldSensitive: true }, dueState, { freezing: true }).score > scoreTask({ id: 'w', points: 5, coldSensitive: true }, dueState, { freezing: false }).score, true)
+  is('but not an ordinary one', scoreTask(plain, dueState, { freezing: true }).score, scoreTask(plain, dueState, { freezing: false }).score)
+  is('freezing is read in celsius', isFreezing({ units: 'celsius', low: 0 }), true)
+  is('and in fahrenheit', isFreezing({ units: 'fahrenheit', low: 30 }), true)
+  is('a mild day is not freezing', isFreezing({ units: 'celsius', low: 12 }), false)
+  is('no reading is not freezing', isFreezing(null), false)
+
+  // The list.
+  const priorityAreas = [
+    { id: 'a', name: 'A', tasks: [{ id: 't-cold', points: 5, coldSensitive: true }, { id: 't-plain', points: 5 }, { id: 't-rest', points: 5 }] },
+  ]
+  const priorityStates = { 't-cold': dueState, 't-plain': dueState, 't-rest': restingState }
+  const ranked = priorityList({ areas: priorityAreas, states: priorityStates, reading: { units: 'celsius', low: -2 } })
+  is('resting tasks stay off the list', ranked.length, 2)
+  is('the freezing one is first', ranked[0].task.id, 't-cold')
+  is('and says why', ranked[0].reasons.some((r) => r.label.includes('Freezing')), true)
+  const askedRanked = priorityList({ areas: priorityAreas, states: priorityStates, askedIds: new Set(['t-rest']) })
+  is('an ask appears even on a resting day', askedRanked.some((row) => row.task.id === 't-rest'), true)
+  is('and goes to the top', askedRanked[0].task.id, 't-rest')
+  is('an empty house ranks nothing', priorityList({}).length, 0)
+
+  // --- the backup carries both new stores ---
+  const withDump = parseBackup(JSON.stringify(buildBackup({ completions: {} }, {}, null, null, null, null, null, null, live, seeded)))
+  is('a backup carries the editions', publishedEditions(withDump.dump).length, 1)
+  is('and the private notes', withDump.yasmineNotes.items.length, 6)
+  const oldFile = parseBackup(JSON.stringify({ app: 'home-maintenance-dashboard', version: 5, completions: {} }))
+  is('a version 5 file still reads', oldFile.dump.entries.length, 0)
+  is('with empty notes', oldFile.yasmineNotes.items.length, 0)
+
+  // --- what the resets do and do not touch ---
+  is('clearing the scoreboard leaves the dump alone', 'dump' in hardReset({}), false)
+  is('emptying the house takes it', publishedEditions(emptyHouse().dump).length, 0)
+  is('and the private notes with it', emptyHouse().yasmineNotes.items.length, 0)
 }
 
 /** Enough items to test the cap without writing sixty lines. */

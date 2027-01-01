@@ -10,9 +10,11 @@ import { randomUUID } from 'node:crypto'
 
 export function startFakeSupabase() {
   const households = new Map() // id -> key
+  const readerKeys = new Map() // id -> the paper's read-only key
   const resets = new Map() // id -> instant the household last started over
   const completions = new Map() // id -> Map("task|at" -> {task_id, at, by})
   const state = new Map() // id -> { doc, updated_at }
+  const editions = new Map() // id -> Map(date -> edition row)
   const seen = []
 
   const server = createServer((req, res) => {
@@ -102,6 +104,49 @@ export function startFakeSupabase() {
         return send(200, { deleted })
       }
 
+      // --- the paper ---------------------------------------------------
+      //
+      // The two key checks below are the point of having these here at all:
+      // hm_publish_paper takes the household key and hm_read_paper takes the
+      // reader key, and neither accepts the other. That is the boundary the
+      // whole feature rests on, so the suite gets to try crossing it for real
+      // rather than being told it holds.
+
+      if (req.url.endsWith('/rpc/hm_publish_paper')) {
+        const { p_household: id, p_key: key, p_reader_key: reader, p_editions } = body
+        if (!households.has(id) || households.get(id) !== key) {
+          return send(400, { message: 'unknown household' })
+        }
+        if (reader && reader.length >= 24) readerKeys.set(id, reader)
+
+        const rows = new Map()
+        for (const edition of p_editions ?? []) {
+          if (!edition?.date) continue
+          rows.set(edition.date, {
+            date: edition.date,
+            headline: edition.headline ?? '',
+            signoff: edition.signoff ?? '',
+            entries: edition.entries ?? [],
+            published_at: edition.published_at ?? new Date().toISOString(),
+          })
+        }
+        // Replaced wholesale, so an unpublished edition simply isn't in the
+        // list any more — same contract as supabase/schema.sql.
+        editions.set(id, rows)
+        return send(200, { published: rows.size })
+      }
+
+      if (req.url.endsWith('/rpc/hm_read_paper')) {
+        const { p_household: id, p_reader_key: reader } = body
+        // Note what is NOT accepted here: the household key. A reader can only
+        // ever be a reader.
+        if (!readerKeys.has(id) || readerKeys.get(id) !== reader) {
+          return send(400, { message: 'unknown paper' })
+        }
+        const rows = [...(editions.get(id)?.values() ?? [])]
+        return send(200, rows.sort((a, b) => (a.date < b.date ? 1 : -1)))
+      }
+
       return send(404, { message: 'no such function' })
     })
   })
@@ -113,8 +158,10 @@ export function startFakeSupabase() {
         url: `http://127.0.0.1:${port}`,
         stop: () => new Promise((done) => server.close(done)),
         households,
+        readerKeys,
         completions,
         state,
+        editions,
         resets,
         seen,
       })

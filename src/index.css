@@ -292,6 +292,48 @@ select.field {
 }
 
 /* ---------------------------------------------------------------------------
+   The paper.
+
+   Yasmine's newspaper page is the one screen allowed its own voice: a serif
+   masthead and generous leading, because it is meant to be read rather than
+   operated. It still uses the same tokens as everything else, so it follows
+   whichever look is set and nothing is hardcoded.
+
+   The stack is system serifs only — no webfont. A font from a CDN would make
+   first paint wait on the network, which is the one thing CLAUDE.md says
+   nothing in this app may do, and she will often open this in the car.
+   --------------------------------------------------------------------------- */
+
+.paper-masthead {
+  font-family: ui-serif, Georgia, 'Times New Roman', serif;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+.paper-headline {
+  font-family: ui-serif, Georgia, 'Times New Roman', serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.paper-body {
+  font-family: ui-serif, Georgia, 'Times New Roman', serif;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+
+.paper-signoff {
+  font-family: ui-serif, Georgia, 'Times New Roman', serif;
+  font-size: 1rem;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------------------
    Keyboard focus.
 
    The app is made almost entirely of buttons, and until this existed none of

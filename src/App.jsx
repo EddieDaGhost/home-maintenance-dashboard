@@ -12,8 +12,19 @@ import { downloadBackup, parseBackup } from './lib/backup.js'
 import { emptyHouse, hardReset } from './lib/reset.js'
 import { claimDevice, loadDevice, looksSetUp } from './lib/device.js'
 import { loadNotes, saveNotes } from './lib/notes.js'
-import { parseJoinHash } from './lib/sync.js'
+import { parseJoinHash, publishPaper } from './lib/sync.js'
+import { publishEdition, publishableDoc, shouldNudge, unpublishEdition } from './lib/dump.js'
+import {
+  buildPaperLink,
+  generateReaderKey,
+  loadReaderKey,
+  nudge as sendNudge,
+  parsePaperHash,
+  saveReaderKey,
+} from './lib/paper.js'
+import { NUDGE_TEXT } from './config/dump.js'
 import { useSync } from './state/useSync.js'
+import { DumpProvider, useDump } from './state/DumpProvider.jsx'
 import Welcome from './components/Welcome.jsx'
 import Dashboard from './components/Dashboard.jsx'
 import AreaView from './components/AreaView.jsx'
@@ -21,6 +32,11 @@ import EstateScreen from './components/EstateScreen.jsx'
 import SettingsScreen from './components/SettingsScreen.jsx'
 import TodayScreen from './components/TodayScreen.jsx'
 import WifiScreen from './components/WifiScreen.jsx'
+import CaptureScreen from './components/CaptureScreen.jsx'
+import EditionScreen from './components/EditionScreen.jsx'
+import NotesScreen from './components/NotesScreen.jsx'
+import PaperScreen from './components/PaperScreen.jsx'
+import PriorityScreen from './components/PriorityScreen.jsx'
 import SpaceBackdrop from './components/SpaceBackdrop.jsx'
 
 /** The NFC tags point at "#litter", "#kitchen", etc. Anything else = home. */
@@ -38,6 +54,14 @@ function hashAreaId() {
  */
 export const WIFI_HASH = 'wifi'
 
+/**
+ * The capture screen's own hash, reserved the same way and for the same reason:
+ * a home-screen shortcut to "#dump" opens straight into the text box, which is
+ * what keeps capture under ten seconds. A room called "Dump" still gets its own
+ * page, because this is matched before the room list rather than inside it.
+ */
+export const DUMP_HASH = 'dump'
+
 function AppShell() {
   const { theme, copy } = useTheme()
   const { names, setNames } = useNames()
@@ -46,6 +70,7 @@ function AppShell() {
   const { estate, setEstate } = useEstate()
   const { away, setAway } = useAway()
   const { places, setPlaces, daily, setDaily } = usePlaces()
+  const dumpState = useDump()
   const [log, setLog] = useState(loadLog)
   const [device, setDevice] = useState(loadDevice)
   const sync = useSync({
@@ -69,7 +94,15 @@ function AppShell() {
   const [estateOpen, setEstateOpen] = useState(false)
   const [todayOpen, setTodayOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [editionOpen, setEditionOpen] = useState(false)
+  const [priorityOpen, setPriorityOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
   const [areaId, setAreaId] = useState(hashAreaId)
+  // Her link, read off the URL once. Kept in state rather than re-parsed on
+  // every render so the page doesn't rebuild itself as the hash is cleaned up.
+  const [paperInvite] = useState(() =>
+    typeof window === 'undefined' ? null : parsePaperHash(window.location.hash),
+  )
   // The dashboard note. A per-device preference like the look, so it is not in
   // the sync document or the backup — see the note at the top of lib/notes.js.
   // `noteShuffle` counts taps on the note and is deliberately not persisted:
@@ -102,7 +135,9 @@ function AppShell() {
   // Follow the URL hash, which is how an NFC tap lands on a specific area.
   useEffect(() => {
     const onHashChange = () => {
+      // Neither of these is a room id: one is an invite, the other is her paper.
       if (parseJoinHash(window.location.hash)) return
+      if (parsePaperHash(window.location.hash)) return
       setAreaId(hashAreaId())
       window.scrollTo({ top: 0 })
     }
@@ -143,6 +178,36 @@ function AppShell() {
 
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
+  /**
+   * Her link, if there is one to give.
+   *
+   * Declared up here with the other derived values because both resets reference
+   * it: emptying the house has to take her paper down too, and a `useCallback`
+   * dependency list is read at render time, not when the callback runs.
+   *
+   * The reader key is minted on this device the first time it is needed and then
+   * kept — rotating it is how a link that went to the wrong place gets revoked,
+   * and that has to be a deliberate act rather than a side effect of opening a
+   * screen. It is a *different* secret from the household key: it opens the
+   * paper and nothing else. See supabase/schema.sql.
+   */
+  const readerKey = useMemo(() => {
+    if (!sync.link.householdId) return null
+    const existing = loadReaderKey()
+    if (existing) return existing
+    const minted = generateReaderKey()
+    saveReaderKey(minted)
+    return minted
+  }, [sync.link.householdId])
+
+  const paperLink = useMemo(() => {
+    if (!sync.link.householdId || !readerKey || typeof window === 'undefined') return null
+    return buildPaperLink(window.location.origin, {
+      householdId: sync.link.householdId,
+      readerKey,
+    })
+  }, [sync.link.householdId, readerKey])
+
   const showToast = useCallback((message) => {
     setToast({ message, key: Date.now() })
     clearTimeout(toastTimer.current)
@@ -177,6 +242,9 @@ function AppShell() {
     setEstateOpen(false)
     setTodayOpen(false)
     setSettingsOpen(false)
+    setEditionOpen(false)
+    setPriorityOpen(false)
+    setNotesOpen(false)
     window.scrollTo({ top: 0 })
   }, [])
 
@@ -193,9 +261,20 @@ function AppShell() {
   }, [log, names, areas, copy, showToast])
 
   const handleBackup = useCallback(() => {
-    downloadBackup(log, names, household, custom, estate, away, places, daily)
+    downloadBackup(
+      log,
+      names,
+      household,
+      custom,
+      estate,
+      away,
+      places,
+      daily,
+      dumpState.dump,
+      dumpState.notes,
+    )
     showToast('Backup saved')
-  }, [log, names, household, custom, estate, away, places, daily, showToast])
+  }, [log, names, household, custom, estate, away, places, daily, dumpState, showToast])
 
   const handleRestore = useCallback(
     async (file) => {
@@ -215,13 +294,15 @@ function AppShell() {
         setAway(restored.away)
         setPlaces(restored.places)
         setDaily(restored.daily)
+        dumpState.setDump(restored.dump)
+        dumpState.setNotes(restored.yasmineNotes)
         setNow(new Date())
         showToast('Backup restored')
       } catch (error) {
         showToast(error.message)
       }
     },
-    [setNames, setHousehold, setCustom, setEstate, setAway, setPlaces, setDaily, showToast],
+    [setNames, setHousehold, setCustom, setEstate, setAway, setPlaces, setDaily, dumpState, showToast],
   )
 
   /**
@@ -266,13 +347,112 @@ function AppShell() {
     setNames(fresh.names)
     setPlaces(fresh.places)
     setDaily(fresh.daily)
+    dumpState.setDump(fresh.dump)
+    dumpState.setNotes(fresh.yasmineNotes)
     setNow(new Date())
+    // An empty dump means an empty published set, and the published set is
+    // replaced wholesale — so this is also what takes her paper down.
+    if (sync.link.householdId) {
+      publishPaper({
+        householdId: sync.link.householdId,
+        key: sync.link.key,
+        readerKey,
+        editions: [],
+      }).catch(() => {
+        // The local house is already empty; a failure here is worth no more
+        // than the toast below, and the next publish will clear it anyway.
+      })
+    }
     showToast('An empty house')
     return { ok: true }
-  }, [sync, setEstate, setAway, setCustom, setHousehold, setNames, setPlaces, setDaily, showToast])
+  }, [
+    sync,
+    readerKey,
+    setEstate,
+    setAway,
+    setCustom,
+    setHousehold,
+    setNames,
+    setPlaces,
+    setDaily,
+    dumpState,
+    showToast,
+  ])
+
+  // -------------------------------------------------------------------------
+  // The Daily Dump
+  // -------------------------------------------------------------------------
+
+  /** Hand Eddie the share sheet. The app never sends anything itself. */
+  const handleNudge = useCallback(async () => {
+    if (!paperLink) return
+    const result = await sendNudge({ text: NUDGE_TEXT, url: paperLink })
+    if (result.how === 'copied') showToast('Link copied — paste it to her')
+    else if (result.how === 'failed') showToast('Copy the link below and send it')
+  }, [paperLink, showToast])
+
+  /**
+   * Push the published set to the household.
+   *
+   * `publishableDoc()` filters on `publishedAt` before this is called, so a draft
+   * has no route here even if the caller is wrong. Kept out of the publish
+   * button's critical path: the local write has already returned by the time
+   * this runs, and a failure leaves the edition published on this device with a
+   * message explaining that her copy hasn't caught up.
+   */
+  const pushPaper = useCallback(
+    async (next) => {
+      if (!sync.link.householdId) return { ok: true, shared: false }
+      try {
+        await publishPaper({
+          householdId: sync.link.householdId,
+          key: sync.link.key,
+          readerKey,
+          editions: publishableDoc(next),
+        })
+        return { ok: true, shared: true }
+      } catch (error) {
+        showToast(error.message)
+        return { ok: false, error: error.message }
+      }
+    },
+    [sync.link.householdId, sync.link.key, readerKey, showToast],
+  )
+
+  /**
+   * Publish the day. The one action in the app that changes what Yasmine can
+   * see, and it only ever happens because this button was pressed.
+   */
+  const handlePublish = useCallback(
+    async (date) => {
+      const next = publishEdition(dumpState.dump, { date })
+      dumpState.setDump(next)
+      showToast('Published')
+
+      const pushed = await pushPaper(next)
+      if (!pushed.ok) return
+
+      // Then, and only then, offer to tell her — subject to her own preferences.
+      const offer = shouldNudge(next.settings)
+      if (offer.offer && paperLink) await handleNudge()
+      else if (offer.reason === 'quiet') showToast('Published — quiet hours, so no message sent')
+    },
+    [dumpState, pushPaper, paperLink, handleNudge, showToast],
+  )
+
+  const handleUnpublish = useCallback(
+    async (date) => {
+      const next = unpublishEdition(dumpState.dump, date)
+      dumpState.setDump(next)
+      showToast('Taken down')
+      await pushPaper(next)
+    },
+    [dumpState, pushPaper, showToast],
+  )
 
   const area = useMemo(() => (areaId ? (areasById[areaId] ?? null) : null), [areaId, areasById])
   const wifi = areaId === WIFI_HASH
+  const capture = areaId === DUMP_HASH
 
   const handleClaim = useCallback(() => {
     setDevice(claimDevice())
@@ -291,6 +471,25 @@ function AppShell() {
         {theme.flavor === 'space' ? <SpaceBackdrop /> : null}
         <div className="relative z-10 mx-auto min-h-screen w-full max-w-md px-4">
           <WifiScreen onBack={device.claimed ? goHome : null} />
+        </div>
+      </>
+    )
+  }
+
+  /**
+   * Yasmine's paper, answered before the claim gate for the same reason the WiFi
+   * page is: she opens it on her own phone, which has never seen this app and is
+   * not being set up. Asking her to claim a device would be the wrong question.
+   *
+   * It is also the reason this is checked before anything that reads the room
+   * list — the link carries her reader key in the fragment, not a room id.
+   */
+  if (paperInvite) {
+    return (
+      <>
+        {theme.flavor === 'space' ? <SpaceBackdrop /> : null}
+        <div className="relative z-10 mx-auto min-h-screen w-full max-w-md px-4">
+          <PaperScreen householdId={paperInvite.householdId} readerKey={paperInvite.readerKey} />
         </div>
       </>
     )
@@ -334,7 +533,35 @@ function AppShell() {
           </div>
         ) : null}
 
-        {settingsOpen && !area ? (
+        {capture ? (
+          <CaptureScreen
+            onBack={goHome}
+            onOpenEdition={() => {
+              goHome()
+              setEditionOpen(true)
+            }}
+          />
+        ) : editionOpen && !area ? (
+          <EditionScreen
+            onBack={() => setEditionOpen(false)}
+            onPublish={handlePublish}
+            onUnpublish={handleUnpublish}
+            onNudge={handleNudge}
+            paperLink={paperLink}
+            sharing={sync.isSharing}
+          />
+        ) : notesOpen && !area ? (
+          <NotesScreen onBack={() => setNotesOpen(false)} />
+        ) : priorityOpen && !area ? (
+          <PriorityScreen
+            log={log}
+            now={now}
+            onLog={handleLog}
+            onUndo={handleUndo}
+            onBack={() => setPriorityOpen(false)}
+            readOnly={readOnly}
+          />
+        ) : settingsOpen && !area ? (
           <SettingsScreen
             log={log}
             now={now}
@@ -348,6 +575,12 @@ function AppShell() {
             onToast={showToast}
             notesOn={notes.on}
             onToggleNotes={() => setNotes((current) => ({ ...current, on: !current.on }))}
+            onOpenYasmineNotes={() => {
+              setSettingsOpen(false)
+              setNotesOpen(true)
+              window.scrollTo({ top: 0 })
+            }}
+            paperLink={paperLink}
             sync={sync}
           />
         ) : todayOpen && !area ? (
@@ -396,6 +629,11 @@ function AppShell() {
               setSettingsOpen(true)
               window.scrollTo({ top: 0 })
             }}
+            onOpenDump={() => goToArea(DUMP_HASH)}
+            onOpenPriority={() => {
+              setPriorityOpen(true)
+              window.scrollTo({ top: 0 })
+            }}
             notesOn={notes.on}
             noteShuffle={noteShuffle}
             onShuffleNote={() => setNoteShuffle((n) => n + 1)}
@@ -436,7 +674,9 @@ export default function App() {
             <EstateProvider>
               <AwayProvider>
                 <PlacesProvider>
-                  <AppShell />
+                  <DumpProvider>
+                    <AppShell />
+                  </DumpProvider>
                 </PlacesProvider>
               </AwayProvider>
             </EstateProvider>

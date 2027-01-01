@@ -1,0 +1,10 @@
+# Yasmine's paper is reached through a URL fragment (#paper=...), which is never
+# sent to the server and never followed by a crawler — and its contents arrive
+# from a token-gated request, so they are not in the served HTML for anything to
+# find. PaperScreen.jsx also sets <meta name="robots" content="noindex">.
+#
+# This file says the same thing a third way. The app itself is a single page, so
+# there is nothing here worth indexing beyond the front door.
+
+User-agent: *
+Disallow: /

@@ -131,6 +131,49 @@ export async function resetHousehold({ householdId, key }, options) {
 }
 
 // ---------------------------------------------------------------------------
+// The paper
+// ---------------------------------------------------------------------------
+
+/**
+ * Replace the household's published editions, and mint or keep the reader key.
+ *
+ * The whole published set goes up each time rather than a diff, because only one
+ * device ever publishes and a wholesale replace is what makes unpublishing an
+ * edition simply leaving it out. See the note in supabase/schema.sql.
+ *
+ * Only `publishableDoc()` in src/lib/dump.js builds the argument, and it filters
+ * on `publishedAt` first — a draft has no route to this function.
+ */
+export async function publishPaper({ householdId, key, readerKey, editions }, options) {
+  try {
+    return await rpc(
+      'hm_publish_paper',
+      {
+        p_household: householdId,
+        p_key: key,
+        p_reader_key: readerKey ?? null,
+        p_editions: editions ?? [],
+      },
+      options,
+    )
+  } catch (error) {
+    if (/hm_publish_paper|404|not find|does not exist/i.test(error.message)) {
+      const problem = new Error(
+        'The shared copy does not know about editions yet. Re-run supabase/schema.sql in the Supabase SQL editor, then publish again.',
+      )
+      problem.code = 'no-paper-function'
+      throw problem
+    }
+    throw error
+  }
+}
+
+/** Her side. The reader key reaches exactly this function and nothing else. */
+export async function readPaper({ householdId, readerKey }, options) {
+  return rpc('hm_read_paper', { p_household: householdId, p_reader_key: readerKey }, options)
+}
+
+// ---------------------------------------------------------------------------
 // Turning local data into events and back
 // ---------------------------------------------------------------------------
 
@@ -180,7 +223,20 @@ export function mergeCompletions(localCompletions, remoteEvents, resetAt = null)
   return merged
 }
 
-/** The settings that belong to the household rather than to one phone. */
+/**
+ * The settings that belong to the household rather than to one phone.
+ *
+ * Two things are deliberately absent and must stay absent:
+ *
+ *   * **The Daily Dump.** Drafts stay on the device that wrote them until they
+ *     are published, and published editions travel by `publishPaper()` above,
+ *     into a table with its own read-only key. Putting them here would hand
+ *     every draft to every phone in the household — which is the one thing the
+ *     feature promises not to do.
+ *   * **The private notes** (src/lib/yasmine.js). The household key is
+ *     symmetric, so anything in this document is readable by both phones. Those
+ *     notes are never sent anywhere; see the note at the top of that file.
+ */
 export function buildStateDoc({ names, custom, household, estate, away, places }) {
   return {
     names: names ?? {},

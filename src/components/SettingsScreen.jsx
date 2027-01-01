@@ -6,11 +6,15 @@ import {
   CloudSun,
   Download,
   Eraser,
+  FileJson,
   Info,
   Link2,
   ListPlus,
+  Lock,
+  Moon,
   Nfc,
   RotateCcw,
+  Send,
   Sparkles,
   Sunrise,
   Upload,
@@ -23,6 +27,9 @@ import { useAreas } from '../state/AreasProvider.jsx'
 import { usePeople } from '../state/PeopleProvider.jsx'
 import { useAway } from '../state/AwayProvider.jsx'
 import { usePlaces } from '../state/PlacesProvider.jsx'
+import { useDump } from '../state/DumpProvider.jsx'
+import { downloadDumpExport } from '../lib/dump.js'
+import Sheet from './Sheet.jsx'
 import ThemePicker from './ThemePicker.jsx'
 import AboutSheet from './AboutSheet.jsx'
 import ShareSheet from './ShareSheet.jsx'
@@ -32,6 +39,15 @@ import FreshStartSheet from './FreshStartSheet.jsx'
 import PlaceSheet from './PlaceSheet.jsx'
 import ImportSheet from './ImportSheet.jsx'
 import ResetSheet from './ResetSheet.jsx'
+
+/** "9pm" / "8am" / "midnight" — the quiet-hours row reads as a sentence. */
+function hourLabel(hour) {
+  if (hour === 0) return 'midnight'
+  if (hour === 12) return 'noon'
+  return hour < 12 ? `${hour}am` : `${hour - 12}pm`
+}
+
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 
 /**
  * One row. `detail` is optional and deliberately used sparingly — it earns its
@@ -138,6 +154,8 @@ export default function SettingsScreen({
   onToast,
   notesOn,
   onToggleNotes,
+  onOpenYasmineNotes,
+  paperLink,
   sync,
 }) {
   const { theme, copy } = useTheme()
@@ -146,6 +164,7 @@ export default function SettingsScreen({
   const { activePerson, isShared } = usePeople()
   const { hasFreshStart, freshStartLabel } = useAway()
   const { places } = usePlaces()
+  const { dump, notes: yasmineNotes, setNotify, setQuietHours } = useDump()
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
@@ -157,6 +176,7 @@ export default function SettingsScreen({
   const [importOpen, setImportOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [putAwayOpen, setPutAwayOpen] = useState(false)
+  const [quietOpen, setQuietOpen] = useState(false)
   const fileInput = useRef(null)
 
   const ThemeIcon = theme.icon
@@ -284,6 +304,62 @@ export default function SettingsScreen({
         <SettingsRow icon={Info} label="What this app is" onClick={() => setAboutOpen(true)} />
       </Group>
 
+      <Group title="The Daily Dump">
+        {/* Her notification preference, and it is a preference about a share
+            sheet rather than a push: the app has no way to contact anybody. See
+            the note at the top of src/lib/paper.js. */}
+        <ToggleRow
+          icon={Send}
+          label="Tell her when I publish"
+          detail="Publishing opens your share sheet with her link. The app never sends anything itself."
+          on={dump.settings.notify}
+          onChange={() => setNotify(!dump.settings.notify)}
+        />
+        <SettingsRow
+          icon={Moon}
+          label="Quiet hours"
+          detail={`No message offered between ${hourLabel(dump.settings.quietFrom)} and ${hourLabel(dump.settings.quietTo)}`}
+          onClick={() => setQuietOpen(true)}
+        />
+        <SettingsRow
+          icon={Lock}
+          label="Yasmine notes"
+          detail="Private to this phone — never synced, never published"
+          onClick={onOpenYasmineNotes}
+        />
+        {paperLink ? (
+          <SettingsRow
+            icon={Link2}
+            label="Copy her paper link"
+            detail="Read-only, published editions only"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(paperLink)
+                onToast('Link copied')
+              } catch {
+                onToast('Could not copy — open the edition screen to read it')
+              }
+            }}
+          />
+        ) : (
+          <SettingsRow
+            icon={Link2}
+            label="Her paper link"
+            detail="Turn on sharing below to create one"
+            onClick={() => setShareOpen(true)}
+          />
+        )}
+        <SettingsRow
+          icon={FileJson}
+          label="Export the Dump"
+          detail="Every entry, edition and note, as Markdown"
+          onClick={() => {
+            downloadDumpExport(dump, yasmineNotes)
+            onToast('Export saved')
+          }}
+        />
+      </Group>
+
       <Group title="Your data">
         <SettingsRow icon={Download} label="Back up my data" onClick={onBackup} />
         <SettingsRow
@@ -343,6 +419,51 @@ export default function SettingsScreen({
         onBackup={onBackup}
         sharing={sync?.isSharing}
       />
+
+      <Sheet open={quietOpen} title="Quiet hours" onClose={() => setQuietOpen(false)}>
+        <p className="mb-4 text-sm" style={{ color: 'var(--ink-2)' }}>
+          Between these hours, publishing will not offer to message her. The edition still goes live
+          on her page — she just finds it when she looks.
+        </p>
+        <div className="flex gap-3">
+          <div className="flex-1">
+            <label className="label" htmlFor="quiet-from">
+              From
+            </label>
+            <select
+              id="quiet-from"
+              value={dump.settings.quietFrom}
+              onChange={(event) => setQuietHours(Number(event.target.value), dump.settings.quietTo)}
+              className="field mt-1 w-full"
+              style={{ fontSize: '16px' }}
+            >
+              {HOURS.map((hour) => (
+                <option key={hour} value={hour}>
+                  {hourLabel(hour)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex-1">
+            <label className="label" htmlFor="quiet-to">
+              Until
+            </label>
+            <select
+              id="quiet-to"
+              value={dump.settings.quietTo}
+              onChange={(event) => setQuietHours(dump.settings.quietFrom, Number(event.target.value))}
+              className="field mt-1 w-full"
+              style={{ fontSize: '16px' }}
+            >
+              {HOURS.map((hour) => (
+                <option key={hour} value={hour}>
+                  {hourLabel(hour)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </Sheet>
     </div>
   )
 }
